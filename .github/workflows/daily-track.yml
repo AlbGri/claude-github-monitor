@@ -2,9 +2,9 @@ name: Daily Claude Code Tracker
 
 on:
   schedule:
-    # Asks for 06:00 UTC, actually runs between about 11:00 and 15:30 UTC: GitHub queues
-    # scheduled jobs and the round hours are the most contended. The tracker always
-    # collects yesterday, so the delay costs nothing.
+    # Asks for 06:00 UTC, but GitHub queues scheduled jobs: most runs begin between 11:00
+    # and 16:00 UTC, some as late as 02:00 the next day. The tracker counts a late run for
+    # the day it was scheduled on; if this hour changes, change SCHEDULE_HOUR_UTC there too.
     - cron: "0 6 * * *"
   workflow_dispatch: # Manual trigger
 
@@ -30,7 +30,7 @@ jobs:
       - name: Run tracker
         env:
           GITHUB_TOKEN: ${{ secrets.GH_PAT }}
-        run: python claude_github_tracker.py --skip-existing
+        run: python claude_github_tracker.py --skip-existing --reread 7
 
       - name: Commit and push updated data
         run: |
@@ -41,3 +41,9 @@ jobs:
             git commit -m "data: update $(date -u +%Y-%m-%d)"
             git push
           )
+
+      # Last on purpose: the data is already saved when this turns the run red.
+      - name: Check for models not tracked yet
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_PAT }}
+        run: python check_new_models.py

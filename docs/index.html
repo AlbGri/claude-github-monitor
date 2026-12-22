@@ -164,13 +164,12 @@
         // same period cannot be told apart.
         const SLOT_NAMES = [
             'Opus 4.5', 'Opus 4.6', 'Sonnet 4.6', 'Opus 4.7', 'Opus 4.8', 'Sonnet 5', 'Fable 5', 'Opus 5',
-            'Fable 5.1', 'Opus 5.5', 'Sonnet 5.5',
+            'Fable 5.1', 'Opus 5.5', 'Sonnet 5.5', 'Fable 5.2', 'Opus 5.6',
         ];
         const MODEL_SLOTS = SLOT_NAMES.map((name, k) => [name, '--s' + (k % 8 + 1)]);
-        // Unnamed, Sonnet 4.5, Sonnet 4, Haiku 4.5 and Haiku 5.5 land here: 7.4% of
-        // the whole series, 4.1% of a recent day. It sits at the base of the stack:
-        // it holds the oldest trailer form, and a neutral at the top would
-        // fight the average line.
+        // Unnamed and the models too small for a slot land here. It sits at the base
+        // of the stack: it holds the oldest trailer form, and a neutral at the top
+        // would fight the average line.
         const OTHER = ['Other', '--altro'];
         const STACK = [OTHER, ...MODEL_SLOTS];   // base to top
         const MA_WINDOW = 7;
@@ -496,11 +495,12 @@
                 .forEach(([m, n]) => { recent[m] = (recent[m] || 0) + n; }));
 
             document.getElementById('other-body').innerHTML =
-                '<p>The chart names eight models. Everything else is grouped here: '
+                '<p>The chart names ' + SLOT_NAMES.length + ' models. Everything else is grouped here: '
                 + rows.length + ' entries, together '
                 + (otherTotal / grand * 100).toFixed(1) + '% of all commits since '
-                + dates[0] + '. <em>Unnamed</em> is the trailer form used before it '
-                + 'started naming the model.</p>'
+                + dates[0] + '. <em>Unnamed</em> counts the trailers that say only Claude, '
+                + 'with no model name. It was the usual form until December 2025, and some '
+                + 'commits still use it.</p>'
                 + '<table class="tabella stretta"><thead><tr><th scope="col">Model</th><th scope="col">Commits</th>'
                 + '<th scope="col">Share of Other</th><th scope="col">Last 7d, per day</th>'
                 + '</tr></thead><tbody>'

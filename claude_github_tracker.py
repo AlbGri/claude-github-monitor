@@ -23,6 +23,9 @@ Uso:
   # Ultimi 30 giorni mancanti (default)
   python claude_github_tracker.py --skip-existing
 
+  # Come sopra, rileggendo anche il giorno di una settimana prima
+  python claude_github_tracker.py --skip-existing --reread 7
+
   # Backfill della sola serie per modello, piu' veloce
   python claude_github_tracker.py --from 2025-12-15 --to 2026-09-10 --models-only --rate 20
 
@@ -89,6 +92,9 @@ MAX_MODEL_COVERAGE = 1.05
 MAX_DEVIATION = 0.5
 MAX_TOTAL_REREADS = 2
 
+# Ora UTC del cron in .github/workflows/daily-track.yml
+SCHEDULE_HOUR_UTC = 6
+
 # Attese fra un tentativo e il successivo quando la risposta non dice quanto
 # aspettare. E' il caso del limite secondario, che scatta sul costo delle query e
 # non sul loro numero: misurato il 2026-10-13, 403 dopo 14 query a 5 req/min.
@@ -127,23 +133,18 @@ def rate_limit_wait(response: requests.Response, fallback: int) -> int:
     return fallback
 
 
-def get_commit_count(date_str: str, query: str) -> int | None:
-    """Interroga l'API per il total_count di commit che matchano la query per una data.
-
-    Usa una singola richiesta con per_page=1 per leggere solo total_count, senza
-    scaricare i dettagli degli item.
+def search_commits(date_str: str, query: str, per_page: int = 1) -> dict | None:
+    """Esegue una ricerca di commit, riprovando quando scatta il rate limit.
 
     Args:
-        date_str: Data in formato YYYY-MM-DD.
+        date_str: Data in formato YYYY-MM-DD, oppure intervallo INIZIO..FINE.
         query: Termini di ricerca gia' quotati, senza il qualificatore di data.
+        per_page: Commit da scaricare, oltre al conteggio.
 
     Returns:
-        Il numero di commit, che puo' essere legittimamente 0, oppure None se la
-        richiesta e' fallita. Distinguere i due casi e' essenziale: un errore
-        silenziosamente convertito in 0 ha tenuto nascosta per otto mesi la morte
-        del pattern "Generated with Claude Code".
+        La risposta dell'API, oppure None se la richiesta e' fallita.
     """
-    params = {"q": f"{query} committer-date:{date_str}", "per_page": 1}
+    params = {"q": f"{query} committer-date:{date_str}", "per_page": per_page}
 
     max_attempts = len(RATE_LIMIT_WAITS) + 1
 
@@ -155,7 +156,7 @@ def get_commit_count(date_str: str, query: str) -> int | None:
             return None
 
         if response.status_code == 200:
-            return response.json().get("total_count", 0)
+            return response.json()
 
         if response.status_code not in (403, 429):
             log.error(
@@ -183,6 +184,19 @@ def get_commit_count(date_str: str, query: str) -> int | None:
     return None
 
 
+def get_commit_count(date_str: str, query: str) -> int | None:
+    """Conta i commit che matchano la query per una data.
+
+    Returns:
+        Il numero di commit, che puo' essere legittimamente 0, oppure None se la
+        richiesta e' fallita. Distinguere i due casi e' essenziale: un errore
+        silenziosamente convertito in 0 ha tenuto nascosta per otto mesi la morte
+        del pattern "Generated with Claude Code".
+    """
+    data = search_commits(date_str, query)
+    return None if data is None else data.get("total_count", 0)
+
+
 # --- Configurazione modelli ---
 
 def load_model_queries() -> list[tuple[str, str]]:
@@ -197,7 +211,9 @@ def load_model_queries() -> list[tuple[str, str]]:
     Un nome senza decimale ("Opus 5") collide per forza con le versioni successive
     ("Opus 5.5"). La colonna exclude elenca le frasi da sottrarre con NOT, separate
     da "|": misurato il 2026-10-11, la frase "Claude Opus 5" contava 1.063.865
-    commit, di cui 1.029.381 erano Opus 5.5.
+    commit, di cui 1.029.381 erano Opus 5.5. Elenca anche versioni non ancora uscite:
+    un modello nuovo manca dalla copertura invece di gonfiare la riga vecchia, come
+    ha fatto Fable 5.2 dentro "Fable 5" per sei settimane.
 
     Returns:
         Lista di coppie (nome modello, termini di ricerca gia' quotati).
@@ -330,15 +346,16 @@ def save_model_data(all_models: dict[str, dict[str, int]]) -> None:
 
 # --- Output ---
 
-def utc_today() -> datetime:
-    """Data odierna in UTC, come la vede committer-date nella Search API.
+def last_complete_day() -> datetime:
+    """Ultimo giorno da raccogliere: quello prima dell'ultima corsa in programma.
 
-    La GitHub Action gira in UTC, una macchina locale quasi mai: usando l'ora
-    locale, una corsa serale in Europa chiederebbe un giorno UTC ancora in corso e
-    scriverebbe dati parziali, che --skip-existing poi non correggerebbe piu'.
+    In UTC, come committer-date nella Search API. GitHub mette in coda le corse e a
+    volte le avvia dopo mezzanotte: contando dall'ora effettiva si leggerebbe un
+    giorno finito da poco, con l'indice incompleto. Il 2026-12-14, letto all'01:05,
+    e' stato scritto con 1.684.820 commit contro 1.906.454 riletti otto giorni dopo.
     """
-    now = datetime.now(timezone.utc)
-    return datetime(now.year, now.month, now.day)
+    scheduled = datetime.now(timezone.utc) - timedelta(hours=SCHEDULE_HOUR_UTC)
+    return datetime(scheduled.year, scheduled.month, scheduled.day) - timedelta(days=1)
 
 
 def generate_date_range(from_date: datetime, to_date: datetime) -> list[str]:
@@ -381,6 +398,9 @@ def main() -> None:
     parser.add_argument("--to", dest="to_date", help="Data fine range (YYYY-MM-DD)")
     parser.add_argument("--skip-existing", action="store_true",
                         help="Salta date gia' presenti")
+    parser.add_argument("--reread", type=int, metavar="GIORNI",
+                        help="Rilegge anche il giorno di GIORNI prima dell'ultimo, quando "
+                             "l'indice di GitHub si e' assestato")
     parser.add_argument("--models-only", action="store_true",
                         help="Raccoglie solo la serie per modello, per date gia' nel CSV")
     parser.add_argument("--only-model", metavar="NOME",
@@ -412,12 +432,12 @@ def main() -> None:
         dates = [args.date]
     elif args.from_date:
         from_dt = datetime.strptime(args.from_date, "%Y-%m-%d")
-        to_dt = datetime.strptime(args.to_date, "%Y-%m-%d") if args.to_date else utc_today()
+        to_dt = datetime.strptime(args.to_date, "%Y-%m-%d") if args.to_date else last_complete_day()
         dates = generate_date_range(from_dt, to_dt)
     else:
         # Finestra larga: con --skip-existing costa un giorno solo, ma permette di
         # recuperare da un'interruzione del workflow fino a 30 giorni.
-        to_dt = utc_today() - timedelta(days=1)  # ieri, per evitare dati parziali
+        to_dt = last_complete_day()
         from_dt = to_dt - timedelta(days=30)
         dates = generate_date_range(from_dt, to_dt)
 
@@ -431,6 +451,12 @@ def main() -> None:
             dates = [d for d in dates if d not in all_models]
         else:
             dates = [d for d in dates if d not in all_data or d not in all_models]
+
+    requested = list(dates)
+    if args.reread:
+        reread_day = (last_complete_day() - timedelta(days=args.reread)).strftime("%Y-%m-%d")
+        if reread_day not in dates:
+            dates.append(reread_day)
 
     if not dates:
         log.info("Nessuna data da processare.")
@@ -460,6 +486,9 @@ def main() -> None:
                     raise RuntimeError("co_authored=0: token scaduto o pattern non piu' valido")
                 log.info("  co_authored: %d", co_authored)
                 check_deviation(all_data, date_str, co_authored)
+                # Ogni lettura e' un limite inferiore: vale la piu' alta, anche fra
+                # quella di oggi e quella gia' scritta.
+                co_authored = max(co_authored, all_data.get(date_str, 0))
                 time.sleep(delay)
 
             models = collect_model_data(date_str, model_queries, delay)
@@ -504,6 +533,10 @@ def main() -> None:
 
             coverage = day_sum / co_authored
             if coverage < MIN_MODEL_COVERAGE:
+                if date_str in all_models and not args.models_only:
+                    raise RuntimeError(
+                        f"copertura {coverage:.1%} in rilettura, resta il giorno gia' scritto"
+                    )
                 log.warning(
                     "  copertura per modello %.1f%%: probabile modello non in %s",
                     coverage * 100, MODEL_QUERIES_CSV,
@@ -531,8 +564,10 @@ def main() -> None:
         if i < len(dates) - 1:
             time.sleep(delay)
 
-    if not processed:
-        log.error("Nessun giorno scritto su %d richiesti.", len(dates))
+    # La rilettura non conta: riuscita, nasconderebbe una raccolta ferma; fallita,
+    # lascia il giorno com'era e non e' un guasto.
+    if requested and not set(requested) & set(processed):
+        log.error("Nessun giorno scritto su %d richiesti.", len(requested))
         sys.exit(1)
 
     print_summary(processed, all_data, all_models)

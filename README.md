@@ -18,11 +18,11 @@ Since early January 2026 the trailer also names the model (`Co-Authored-By: Clau
 
 ### Data accuracy
 
-Every run checks **coverage**: the per-model counts divided by the day's total. A value below 95% means a model is missing from `data/model_queries.csv` and is logged as a warning. A value above 105% means either a query phrase is matching more than it should or, far more often, the day's total came back short: GitHub answers heavy queries with `incomplete_results: true` and a partial count, and 2026-08-31 read twice a minute apart gave 706,315 and 652,488. A partial count is a lower bound, so the tracker reads the total again, up to twice, and keeps the highest value. If coverage is still above 105% the day is not written, and the next run reads it again.
+Every run checks **coverage**: the per-model counts divided by the day's total. A value below 95% means a sizeable model is missing from `data/model_queries.csv` and is logged as a warning; smaller ones are caught by a separate check, described under [Automation](#automation). A value above 105% means either a query phrase is matching more than it should or, far more often, the day's total came back short: GitHub answers heavy queries with `incomplete_results: true` and a partial count, and 2026-08-31 read twice a minute apart gave 706,315 and 652,488. A partial count is a lower bound, so the tracker reads the total again, up to twice, and keeps the highest value. If coverage is still above 105% the day is not written, and the next run reads it again.
 
 Model phrases must always carry the full version number including the decimal. GitHub's search tokenizes `4.8`, so the phrase `Co-Authored-By: Claude Opus 4` also matches 4.6, 4.7 and 4.8 -- measured on 2026-09-05, 40,010 against the 39,774 of the three variants summed.
 
-A name with no decimal cannot be separated that way: `Opus 5` also matches `Opus 5.5`. The `exclude` column of `data/model_queries.csv` lists the phrases to subtract with `NOT`, separated by `|`. Measured on 2026-10-11, the bare `Claude Opus 5` phrase counted 1,063,865 commits, of which 1,029,381 were Opus 5.5.
+A name with no decimal cannot be separated that way: `Opus 5` also matches `Opus 5.5`. The `exclude` column of `data/model_queries.csv` lists the phrases to subtract with `NOT`, separated by `|`. Measured on 2026-10-11, the bare `Claude Opus 5` phrase counted 1,063,865 commits, of which 1,029,381 were Opus 5.5. The column also lists versions that are not out yet, up to the five that GitHub allows in a query, so a new release is left out of the old row instead of inflating it.
 
 `Sonnet 4` predates that column and instead carries the full trailer including `<noreply@anthropic.com>`. That form is exact but **not** a general fix: the trailer address is not always `noreply@anthropic.com`, and appending it drops Opus 5 by 29% and Fable 5 by 87%. Use it only to break a collision.
 
@@ -76,6 +76,12 @@ python claude_github_tracker.py --from 2026-01-01 --to 2026-09-10
 # Last 30 days, skipping what is already collected (default)
 python claude_github_tracker.py --skip-existing
 
+# Same, and read again the day collected a week earlier
+python claude_github_tracker.py --skip-existing --reread 7
+
+# Look for models that are not tracked yet
+python check_new_models.py
+
 # Backfill only the per-model series, faster
 python claude_github_tracker.py --from 2025-12-06 --to 2026-09-10 --models-only --rate 25
 
@@ -96,12 +102,14 @@ The trailer began naming the model on **2025-12-06**, and the change rolled out 
 
 ## Automation
 
-A GitHub Action (`.github/workflows/daily-track.yml`) runs the tracker automatically once a day. It asks for 06:00 UTC and in practice starts between about 11:00 and 15:30 UTC, since GitHub queues scheduled jobs and round hours are the most contended; the tracker collects the previous day, so the delay costs nothing. It:
+A GitHub Action (`.github/workflows/daily-track.yml`) runs the tracker automatically once a day. It asks for 06:00 UTC, but GitHub queues scheduled jobs and the start time varies. Most runs begin between 11:00 and 16:00 UTC, some as late as 02:00 the next day. A late run still counts for the day it was scheduled on, so no day is read less than six hours after it ends. It:
 
 1. Checks out the repository
 2. Installs Python and dependencies
 3. Runs the tracker with `--skip-existing` over a 30-day window, so a missed day is picked up on the next run instead of leaving a permanent hole
-4. Commits and pushes both updated CSVs back to the repository
+4. Reads again the day collected a week earlier, when GitHub's index has settled, and keeps the higher total
+5. Commits and pushes both updated CSVs back to the repository
+6. Reads the trailers of a few hundred commits and fails if they name a model that `data/model_queries.csv` does not list
 
 The tracker exits non-zero when no day could be written, so a dead token or a pattern that stopped matching fails the workflow visibly instead of leaving it green and empty.
 
@@ -117,7 +125,7 @@ Manual runs are also supported via the "Run workflow" button in the Actions tab.
 
 - **Lower bound by design**: only **public** repositories are indexed. Private, internal, and enterprise usage is invisible.
 - **Trailer opt-out**: users can disable or modify the `Co-Authored-By` trailer, making those commits undetectable.
-- **Model coverage depends on config**: a model absent from `data/model_queries.csv` lands nowhere. The coverage check makes that visible in the logs, but it does not fix itself.
+- **Model coverage depends on config**: a model absent from `data/model_queries.csv` lands nowhere until someone adds it. The daily run turns red when it finds one. Models are never added automatically, because trailers are public text that anyone can write.
 - **No denominator**: the tracker reports absolute volume, not a share of all GitHub activity. See *Why there is no adoption rate* above.
 - **API rate limits**: the script defaults to 10 req/min (the limit is 30 for authenticated users) and issues one query per model per day. What bites in practice is GitHub's secondary rate limit, which depends on the cost of the queries rather than their number and triggers well below 30 req/min; the tracker then waits 60, 120 and 240 seconds before giving up on the day. A full per-model backfill of 270 days takes about 3 hours at `--rate 25`.
 
