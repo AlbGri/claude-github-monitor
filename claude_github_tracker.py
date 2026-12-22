@@ -509,6 +509,15 @@ def main() -> None:
             else:
                 day = models
 
+            # Anche il conteggio di un modello e' un limite inferiore: il 2026-12-14
+            # Unnamed ha dato 84.201 e, tre minuti dopo, 99.194. Le righe con esclusioni
+            # devono invece poter scendere, perche' quella gia' scritta puo' contenere un
+            # modello uscito dopo.
+            written = all_models.get(date_str, {})
+            for model, query in model_queries:
+                if model in written and " NOT " not in query:
+                    day[model] = max(day.get(model, 0), written[model])
+
             # La query del totale torna spesso con incomplete_results=true, cioe' con
             # un conteggio parziale: il 2026-08-31 letto due volte a un minuto di
             # distanza ha dato 706.315 e 652.488. Un totale troppo basso si vede solo
