@@ -28,7 +28,7 @@ A name with no decimal cannot be separated that way: `Opus 5` also matches `Opus
 
 A single failed query invalidates the whole day rather than dropping one model. Skipping just the failed model looked safer until 2026-09-03 was written without Opus 5 -- 432,000 commits missing -- and `--skip-existing` then treated the day as complete.
 
-Counts drift upward slightly when a date is re-read later, because GitHub's commit index is still catching up at capture time: 2026-09-05 was captured at 736,312 and read back six days later at 829,757. Structural undercounting (private repos, trailer opt-out) is far larger, so the real figure is in any case **higher** than reported.
+A day read again later usually counts more, because GitHub's commit index is still catching up at capture time. Totals have risen by 1% to 20%, and 2026-09-05 went from 736,312 to 829,757 in six days. This is why the daily run reads each day again a week later. Structural undercounting (private repos, trailer opt-out) is far larger, so the real figure is in any case **higher** than reported.
 
 ### Why there is no adoption rate
 
@@ -38,7 +38,7 @@ Earlier versions divided Claude commits by the total number of public commits pe
 
 ### Prerequisites
 
-- Python 3.8+
+- Python 3.10+
 - A [GitHub Personal Access Token](https://github.com/settings/tokens) (free, no special scopes needed)
 
 ### Installation
@@ -119,7 +119,7 @@ The action uses a repository secret `GH_PAT` for API authentication. To set it u
 2. Click **New repository secret**
 3. Name: `GH_PAT`, Value: your GitHub Personal Access Token
 
-Manual runs are also supported via the "Run workflow" button in the Actions tab.
+Manual runs are also supported via the "Run workflow" button in the Actions tab. With a first and a last day, a manual run reads those days again instead of doing the daily job.
 
 ## Limitations
 
@@ -127,7 +127,7 @@ Manual runs are also supported via the "Run workflow" button in the Actions tab.
 - **Trailer opt-out**: users can disable or modify the `Co-Authored-By` trailer, making those commits undetectable.
 - **Model coverage depends on config**: a model absent from `data/model_queries.csv` lands nowhere until someone adds it. The daily run turns red when it finds one. Models are never added automatically, because trailers are public text that anyone can write.
 - **No denominator**: the tracker reports absolute volume, not a share of all GitHub activity. See *Why there is no adoption rate* above.
-- **API rate limits**: the script defaults to 10 req/min (the limit is 30 for authenticated users) and issues one query per model per day. What bites in practice is GitHub's secondary rate limit, which depends on the cost of the queries rather than their number and triggers well below 30 req/min; the tracker then waits 60, 120 and 240 seconds before giving up on the day. A full per-model backfill of 270 days takes about 3 hours at `--rate 25`.
+- **API rate limits**: the script defaults to 10 req/min (the limit is 30 for authenticated users) and issues one query per model per day. What bites in practice is GitHub's secondary rate limit, which depends on the cost of the queries rather than their number and triggers well below 30 req/min; the tracker then waits 60, 120 and 240 seconds before giving up on the day. In December 2026 a full day of 20 queries took 8 to 9 minutes, which makes about 40 hours for 270 days.
 
 ## Related
 

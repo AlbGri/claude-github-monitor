@@ -2,6 +2,23 @@
 
 Notable changes to this project. Dates are the day the change went live.
 
+## 1.5.0 -- 2026-12-22
+
+### Added
+
+- **Opus 5.6, Sonnet 5.6 and Fable 5.2 are tracked.** Fable 5.2 came out on 2026-11-09, the other two on 2026-12-21. Fable 5.2 and Opus 5.6 have a colour in the chart, while Sonnet 5.6 is grouped in Other for now.
+- **The daily run flags models that are not tracked.** It reads the trailers of a few hundred commits and fails when at least three repositories name a model missing from `data/model_queries.csv`. Coverage alone misses a new model with a small share.
+
+### Changed
+
+- **Each day is read again a week later**, when GitHub's index has settled, and the higher total is kept. 15 December rose by 14.5% this way. Totals from 2026-10-13 to 2026-12-13, except 1 December, still come from the first reading and are probably low. Of six of those days checked again, five were 1% to 11% higher.
+- **A late run no longer reads a day that has just ended.** GitHub sometimes starts the daily job after midnight UTC. It now collects the day it was scheduled for, at least six hours after that day ended.
+
+### Fixed
+
+- **Fable 5.2 was counted inside Fable 5 for six weeks.** The days from 2026-11-09 to 2026-12-15 have been read again, and about 5 million commits now sit under Fable 5.2. The days from 16 to 21 December still have the old split, which also hides the first day of Opus 5.6 and Sonnet 5.6. The daily run corrects them one at a time, by 2026-12-29.
+- **Future versions are excluded in advance** from `Opus 5`, `Sonnet 5` and `Fable 5`, so a new release no longer inflates the old row.
+
 ## 1.4.0 -- 2026-11-25
 
 ### Added
