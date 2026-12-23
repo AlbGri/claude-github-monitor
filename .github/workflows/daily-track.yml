@@ -6,10 +6,23 @@ on:
     # and 16:00 UTC, some as late as 02:00 the next day. The tracker counts a late run for
     # the day it was scheduled on; if this hour changes, change SCHEDULE_HOUR_UTC there too.
     - cron: "0 6 * * *"
-  workflow_dispatch: # Manual trigger
+  # Manual trigger. With dates it reads those days again instead of the daily job, at 8-9
+  # minutes a day: 21 days take about 3 hours, and GitHub stops a job after 6.
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "First day to read again (YYYY-MM-DD). Empty: the daily job"
+        required: false
+      to:
+        description: "Last day (YYYY-MM-DD). Empty: only the first day"
+        required: false
 
 permissions:
   contents: write
+
+# One run at a time: they share the API limit and write the same files.
+concurrency:
+  group: tracker
 
 jobs:
   track:
@@ -28,22 +41,34 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Run tracker
+        timeout-minutes: 330
         env:
           GITHUB_TOKEN: ${{ secrets.GH_PAT }}
-        run: python claude_github_tracker.py --skip-existing --reread 7
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+        run: |
+          if [ -n "$FROM" ]; then
+            python claude_github_tracker.py --from "$FROM" --to "${TO:-$FROM}"
+          else
+            python claude_github_tracker.py --skip-existing --reread 7
+          fi
 
+      # Also after a timeout: the days read until then are valid.
       - name: Commit and push updated data
+        if: ${{ !cancelled() }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git diff --quiet data/ || (
             git add data/claude_commits_daily.csv data/claude_commits_by_model.csv
             git commit -m "data: update $(date -u +%Y-%m-%d)"
+            git pull --rebase   # a long run may find commits pushed after its checkout
             git push
           )
 
       # Last on purpose: the data is already saved when this turns the run red.
       - name: Check for models not tracked yet
+        if: ${{ !inputs.from }}
         env:
           GITHUB_TOKEN: ${{ secrets.GH_PAT }}
         run: python check_new_models.py
