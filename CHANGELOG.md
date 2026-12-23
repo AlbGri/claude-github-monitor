@@ -2,6 +2,12 @@
 
 Notable changes to this project. Dates are the day the change went live.
 
+## 1.5.1 -- 2026-12-23
+
+### Fixed
+
+- **The chart no longer breaks up on some phones.** In the YTD and All ranges, touching the chart could cut some areas short and leave others covering them. The data was always correct. The page now asks the browser to draw the chart with the processor instead of the graphics chip.
+
 ## 1.5.0 -- 2026-12-22
 
 ### Added
